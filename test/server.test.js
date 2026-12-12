@@ -313,3 +313,73 @@ test('OpenRouter returns to Nocturne checkout on both sign-in and cancellation',
   assert.equal(denied.headers.get('location'), path + '&connection=denied');
   assert.ok(app.calls.every(({url}) => !url.includes('/generations')));
 });
+
+test('personal mode runs free audio-only jobs without a grant and keeps them across restarts', async t => {
+  const {mkdtemp, readFile: readText, rm} = await import('node:fs/promises');
+  const {tmpdir} = await import('node:os');
+  const {join} = await import('node:path');
+  const folder = await mkdtemp(join(tmpdir(), 'personal-library-'));
+  t.after(() => rm(folder, {recursive:true, force:true}));
+  const libraryFile = join(folder, 'library.json');
+  const submitted = [];
+  const fetchImpl = async (address, options) => {
+    const url = new URL(address);
+    assert.equal(url.origin, 'https://runner.example');
+    if (url.pathname === '/jobs') {
+      const data = JSON.parse(options.body);
+      assert.equal(data.primaryReviewEnabled, false);
+      assert.equal(data.apiKey, undefined);
+      submitted.push(data.id);
+      return Response.json({status:'queued'});
+    }
+    return Response.json({status:'ready', title:'Local take'});
+  };
+  const options = {production:false, personal:true, libraryFile, runnerOrigin:'https://runner.example', runnerSecret:'runner-fixture', fetchImpl};
+  const app = await setup(t, options);
+  assert.deepEqual(await (await app.request('/api/connection')).json(), {connected:false, signedIn:true, personal:true});
+  const submit = body => ({method:'POST', headers:{origin, 'content-type':'application/json'}, body:JSON.stringify(body)});
+  const free = {requestId:crypto.randomUUID(), videoId:'practice002', mode:'preview', startSeconds:0, primaryReviewEnabled:false, secondaryBudgetUsd:0};
+  assert.equal((await app.request('/api/generations', null, submit(free))).status, 202);
+  const paid = {...free, requestId:crypto.randomUUID(), primaryReviewEnabled:true, reviewEngine:'astra'};
+  assert.equal((await app.request('/api/generations', null, submit(paid))).status, 401);
+  assert.equal(submitted.length, 1);
+  assert.equal((await (await app.request('/api/generations/' + free.requestId)).json()).title, 'Local take');
+  assert.equal((await (await app.request('/api/library')).json()).jobs[0].id, free.requestId);
+  await new Promise(resolve => setTimeout(resolve, 50));
+  assert.equal(JSON.parse(await readText(libraryFile, 'utf8'))[0][0], free.requestId);
+
+  const restarted = await setup(t, options);
+  const jobs = (await (await restarted.request('/api/library')).json()).jobs;
+  assert.deepEqual(jobs.map(job => [job.id, job.title]), [[free.requestId, 'Local take']]);
+});
+
+test('personal mode refuses production', () => {
+  assert.throws(() => createTabServer({production:true, publicOrigin:origin, personal:true}), /local use only/);
+});
+
+test('trim times and idle trimming reach the runner and must stay consistent', async t => {
+  const bodies = [];
+  const app = await setup(t, {production:false, personal:true, runnerOrigin:'https://runner.example', runnerSecret:'runner-fixture',
+    fetchImpl:async (address, options) => {
+      if (new URL(address).pathname === '/jobs') bodies.push(JSON.parse(options.body));
+      return Response.json({status:'queued'});
+    }});
+  const submit = body => ({method:'POST', headers:{origin, 'content-type':'application/json'}, body:JSON.stringify(body)});
+  const input = {requestId:crypto.randomUUID(), videoId:'practice002', mode:'full', startSeconds:12, endSeconds:95, trimIdle:false, primaryReviewEnabled:false, secondaryBudgetUsd:0};
+  assert.equal((await app.request('/api/generations', null, submit(input))).status, 202);
+  assert.equal(bodies[0].endSeconds, 95);
+  assert.equal(bodies[0].trimIdle, false);
+  assert.equal((await app.request('/api/generations', null, submit({...input, endSeconds:90}))).status, 409);
+  assert.equal((await app.request('/api/generations', null, submit({...input, requestId:crypto.randomUUID(), endSeconds:10}))).status, 400);
+});
+
+test('personal pages are marked so prices and accounts stay hidden', async t => {
+  const app = await setup(t, {production:false, personal:true});
+  for (const path of ['/', '/?add=1']) {
+    const html = await (await app.request(path)).text();
+    assert.match(html, /<html lang="en" data-personal>/, path);
+    assert.match(html, /<title>Guitar Tabs<\/title>/, path);
+  }
+  const normal = await setup(t);
+  assert.doesNotMatch(await (await normal.request('/?add=1')).text(), /data-personal/);
+});

@@ -36,7 +36,7 @@ export function previewPastEnd(input, duration = durations.get(input.videoId)) {
 }
 
 export function fullTooLong(input, duration = durations.get(input.videoId)) {
-  return input.mode === 'full' && duration > maxFullSeconds;
+  return input.mode === 'full' && Math.min(duration, input.endSeconds ?? Infinity) - input.startSeconds > maxFullSeconds;
 }
 
 export function generationQuote(input, durationSeconds, catalog = false) {
@@ -81,8 +81,10 @@ export function mountEstimate(signal, readInput, selectedMode, songs = [], selec
     };
     for (const [mode, quote] of Object.entries(quotes)) {
       byId(mode + '-span').textContent = quote.error || quote.span;
-      byId('total-' + mode + '-time').textContent = quote.time || '';
-      byId('estimate-' + mode).textContent = quote.cost || '—';
+      // Personal mode shows how long a run takes, never a price.
+      const personal = document.documentElement?.hasAttribute?.('data-personal') === true;
+      byId('total-' + mode + '-time').textContent = personal ? '' : quote.time || '';
+      byId('estimate-' + mode).textContent = personal ? quote.time || '' : quote.cost || '—';
     }
     byId('checkout-billing').textContent = plan.primary
       ? 'Estimated time and OpenRouter cost for both passes.'

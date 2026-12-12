@@ -5,8 +5,9 @@ import { pipeline } from 'node:stream/promises';
 import { generation, generationRoute, videoDuration } from './worker/generation.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
-import { readFile } from 'node:fs/promises';
-import { resolve, sep } from 'node:path';
+import { readFileSync } from 'node:fs';
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { dirname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import serveStatic from 'serve-static';
 import { reviewEvent, reviewId, ReviewError } from './worker/review.js';
@@ -40,6 +41,12 @@ function playerPath(value, origin) {
   } catch {
     return '/';
   }
+}
+
+// Personal mode hides pricing and accounts before any script runs.
+export function personalPage(html) {
+  return html.replace(/<html lang="en">/, '<html lang="en" data-personal>')
+    .replace(/<title>[^<]*<\/title>/, '<title>Guitar Tabs</title>');
 }
 
 function json(res, status, data) {
@@ -85,12 +92,38 @@ export function createTabServer({
   runnerSecret = process.env.RUNNER_SECRET,
   keyLimit = process.env.OPENROUTER_KEY_LIMIT || '0.25',
   keyExpiration = process.env.OPENROUTER_KEY_EXPIRATION || '1-hour',
+  // Personal mode serves one local user: free audio-only transcriptions need no
+  // OpenRouter sign-in, and the saved-tab list survives restarts in libraryFile.
+  personal = process.env.PERSONAL_MODE === '1',
+  libraryFile = process.env.PERSONAL_LIBRARY_FILE,
 } = {}) {
+  if (personal && production) throw new Error('PERSONAL_MODE is for local use only.');
   if (!/^\d{1,6}(\.\d{1,2})?$/.test(keyLimit) || Number(keyLimit) <= 0) throw new Error('Invalid OPENROUTER_KEY_LIMIT');
   if (!['1-hour', '1-day', '7-days', '30-days', '90-days', '180-days', '1-year', 'never'].includes(keyExpiration)) throw new Error('Invalid OPENROUTER_KEY_EXPIRATION');
   const origins = new Map(configuredOrigins(port, publicOrigin, production).map(origin => [new URL(origin).host, origin]));
   const files = serveStatic(publicDir, {dotfiles: 'deny', fallthrough: false, redirect: false});
   const sessions = new Map();
+  const personalJobs = new Map();
+  let librarySaved = Promise.resolve();
+  if (personal && libraryFile) {
+    try {
+      for (const [id, job] of JSON.parse(readFileSync(libraryFile, 'utf8'))) personalJobs.set(id, job);
+    } catch (error) {
+      if (error.code !== 'ENOENT') console.warn('Could not read the personal library: ' + error.message);
+    }
+  }
+  function persistLibrary() {
+    if (!personal || !libraryFile) return librarySaved;
+    const data = JSON.stringify([...personalJobs]);
+    librarySaved = librarySaved.then(async () => {
+      await mkdir(dirname(libraryFile), {recursive:true, mode:0o700});
+      await writeFile(libraryFile + '.tmp', data, {mode:0o600});
+      await rename(libraryFile + '.tmp', libraryFile);
+    }).catch(error => console.warn('Could not save the personal library: ' + error.message));
+    return librarySaved;
+  }
+  // Without an OpenRouter grant, personal mode still lists and runs free jobs.
+  const personalSession = origin => ({origin, jobs:personalJobs, personal:true, until:Infinity});
 
   function current(id, origin) {
     const session = sessions.get(id);
@@ -116,7 +149,8 @@ export function createTabServer({
         readFile(resolve(publicDir, 'data/songs.json'), 'utf8'),
       ]);
       res.writeHead(200, {'Content-Type':'text/html; charset=utf-8','Cache-Control':'private, no-store'});
-      return res.end(req.method === 'HEAD' ? undefined : renderSharePage(html, url, JSON.parse(catalogText)));
+      const page = renderSharePage(html, url, JSON.parse(catalogText));
+      return res.end(req.method === 'HEAD' ? undefined : personal ? personalPage(page) : page);
     }
     if (!/^\/(auth|api)\//.test(pathname)) {
       return files(req, res, error => {
@@ -139,10 +173,12 @@ export function createTabServer({
     const cookieName = secure ? '__Host-tabSession' : 'tabSession';
     const cookie = (req.headers.cookie || '').split(';').map(s => s.trim()).find(s => s.startsWith(cookieName + '='));
     const id = cookie?.slice(cookieName.length + 1);
-    const session = current(id, origin);
+    const granted = current(id, origin);
+    if (granted && personal) granted.jobs = personalJobs;
+    const session = granted ?? (personal ? personalSession(origin) : null);
 
     if (pathname === '/api/library' && req.method === 'GET') {
-      if (!session?.key) return json(res, 200, {scope:'signed-out', jobs:[]});
+      if (!session?.key && !session?.personal) return json(res, 200, {scope:'signed-out', jobs:[]});
       const jobs = [...(session.jobs || [])].reverse().map(([id, job]) => ({id, mode:job.mode, title:job.title, status:job.status, secondaryBudgetUsd:job.secondaryBudgetUsd, secondaryReviewMode:job.secondaryReviewMode ?? 'full', primaryReviewEnabled:job.primaryReviewEnabled ?? true, reviewEngine:job.reviewEngine}));
       return json(res, 200, {scope:'session', jobs});
     }
@@ -150,7 +186,7 @@ export function createTabServer({
     if (job) {
       if (req.method !== job.method && !(job.file && req.method === 'HEAD')) return json(res, 405, {error:'method'});
       if (job.method === 'POST' && req.headers.origin !== origin) return json(res, 403, {error:'origin'});
-      if (!session?.key) return json(res, 401, {error:'not_connected'});
+      if (!session?.key && !session?.personal) return json(res, 401, {error:'not_connected'});
       let body;
       if (job.method === 'POST') {
         if (req.headers['content-type']?.split(';')[0] !== 'application/json') return json(res, 415, {error:'invalid_generation'});
@@ -162,6 +198,12 @@ export function createTabServer({
           chunks.push(chunk);
         }
         body = Buffer.concat(chunks);
+        // Without a grant, only free audio-only jobs may start.
+        if (!session.key) {
+          let spec;
+          try { spec = JSON.parse(body); } catch { /* generation() rejects malformed input. */ }
+          if (spec?.primaryReviewEnabled !== false) return json(res, 401, {error:'not_connected'});
+        }
       }
       session.jobs ??= new Map();
       const input = new Request(url, {method:req.method, body, headers:req.headers.range ? {range:req.headers.range} : {}});
@@ -171,7 +213,10 @@ export function createTabServer({
           if (!session.jobs.has(id)) session.jobs.set(id, candidate);
           return session.jobs.get(id);
         },
-        observe:(record, summary) => session.jobs.set(summary.id, {...record,title:summary.title,status:summary.status}),
+        observe:(record, summary) => {
+          session.jobs.set(summary.id, {...record,title:summary.title,status:summary.status});
+          return persistLibrary();
+        },
         openKey:() => session.key, runnerOrigin, runnerSecret, fetchImpl,
       });
       res.writeHead(response.status, Object.fromEntries(response.headers));
@@ -283,7 +328,7 @@ export function createTabServer({
     }
 
     if (pathname === '/api/connection') {
-      if (!session?.key) return json(res, 200, {connected:false});
+      if (!session?.key) return json(res, 200, {connected:false, ...(personal && {signedIn:true, personal:true})});
       try {
         const response = await fetchImpl(openrouter + '/api/v1/key', {
           headers:{Authorization:'Bearer ' + session.key}, redirect:'error', signal:AbortSignal.timeout(12_000),
@@ -324,5 +369,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const host = process.env.HOST || (process.env.NODE_ENV === 'production' ? '0.0.0.0' : '127.0.0.1');
   const runnerSecret = process.env.RUNNER_SECRET || (process.env.RUNNER_SECRET_FILE &&
     (await readFile(process.env.RUNNER_SECRET_FILE, 'utf8')).trim());
-  createTabServer({port, runnerSecret}).listen(port, host, () => console.log('YT Guitar Tabs listening on ' + host + ':' + port));
+  const libraryFile = process.env.PERSONAL_LIBRARY_FILE ||
+    fileURLToPath(new URL('./private/personal-library.json', import.meta.url));
+  createTabServer({port, runnerSecret, libraryFile}).listen(port, host, () => console.log('YT Guitar Tabs listening on ' + host + ':' + port));
 }

@@ -39,7 +39,9 @@ export function generationRoute(path) {
 }
 
 function valid(spec) {
-  return spec && typeof spec === 'object' && Object.keys(spec).every(key => ['requestId','videoId','mode','startSeconds','resumeReviews','secondaryBudgetUsd','secondaryReviewMode','primaryReviewEnabled','reviewEngine'].includes(key)) &&
+  return spec && typeof spec === 'object' && Object.keys(spec).every(key => ['requestId','videoId','mode','startSeconds','endSeconds','trimIdle','resumeReviews','secondaryBudgetUsd','secondaryReviewMode','primaryReviewEnabled','reviewEngine'].includes(key)) &&
+    (spec.endSeconds === undefined || (Number.isFinite(spec.endSeconds) && spec.endSeconds > spec.startSeconds)) &&
+    (spec.trimIdle === undefined || typeof spec.trimIdle === 'boolean') &&
     (spec.reviewEngine === undefined || (spec.reviewEngine === 'astra' && spec.primaryReviewEnabled === true && (spec.secondaryBudgetUsd ?? 0) === 0)) &&
     (spec.primaryReviewEnabled === undefined || typeof spec.primaryReviewEnabled === 'boolean') &&
     (spec.primaryReviewEnabled !== false || (spec.secondaryBudgetUsd ?? 0) === 0) &&
@@ -60,7 +62,7 @@ export async function generation(request, {route, get, reserve, openKey, runnerO
   if (creating) {
     const input = await request.json().catch(() => null);
     if (!valid(input)) return reply({error:'invalid_generation'}, 400);
-    const {requestId, videoId, mode, startSeconds, secondaryBudgetUsd, secondaryReviewMode, primaryReviewEnabled, reviewEngine} = input;
+    const {requestId, videoId, mode, startSeconds, endSeconds, trimIdle, secondaryBudgetUsd, secondaryReviewMode, primaryReviewEnabled, reviewEngine} = input;
     // Expired grants can still identify the owner of a read-only legacy replay.
     if (!canSpend && primaryReviewEnabled !== false) {
       record = await get(requestId);
@@ -69,11 +71,12 @@ export async function generation(request, {route, get, reserve, openKey, runnerO
     id = requestId;
     resumeReviews = input.resumeReviews === true;
     record ??= resumeReviews ? await get(id) : await reserve(id, {
-      runnerId:crypto.randomUUID(), videoId, mode, startSeconds, secondaryBudgetUsd:0, ...(reviewEngine && {reviewEngine}),
+      runnerId:crypto.randomUUID(), videoId, mode, startSeconds, ...(endSeconds !== undefined && {endSeconds}), ...(trimIdle !== undefined && {trimIdle}), secondaryBudgetUsd:0, ...(reviewEngine && {reviewEngine}),
       requestedSecondaryBudgetUsd:secondaryBudgetUsd ?? 0, secondaryReviewMode:secondaryReviewMode ?? 'full', primaryReviewEnabled:primaryReviewEnabled ?? true,
     });
     if (!record) return reply({error:'job_not_found'}, 404);
     if (record.reviewEngine !== reviewEngine || record.videoId !== videoId || record.mode !== mode || record.startSeconds !== startSeconds ||
+        record.endSeconds !== endSeconds || (record.trimIdle ?? true) !== (trimIdle ?? true) ||
         (primaryReviewEnabled !== undefined && primaryReviewEnabled !== (record.primaryReviewEnabled ?? true)) ||
         (secondaryBudgetUsd !== undefined && record.secondaryBudgetUsd !== secondaryBudgetUsd && record.requestedSecondaryBudgetUsd !== secondaryBudgetUsd) ||
         (secondaryReviewMode !== undefined && secondaryReviewMode !== (record.secondaryReviewMode ?? 'full'))) {
@@ -91,14 +94,14 @@ export async function generation(request, {route, get, reserve, openKey, runnerO
     if (saved) return creating ? new Response(saved.body, {status:202, headers:saved.headers}) : saved;
   }
   if (!runnerOrigin || !runnerSecret) return reply({error:'generation_unavailable'}, 503);
-  const {runnerId,videoId,mode,startSeconds,secondaryBudgetUsd,secondaryReviewMode='full',primaryReviewEnabled=true,reviewEngine} = record;
+  const {runnerId,videoId,mode,startSeconds,endSeconds,trimIdle,secondaryBudgetUsd,secondaryReviewMode='full',primaryReviewEnabled=true,reviewEngine} = record;
   const path = submitToRunner ? '/jobs' : '/jobs/' + runnerId + (route.file ? '/' + route.file : '');
   const headers = {Authorization:'Bearer ' + runnerSecret};
   const options = {method:submitToRunner ? 'POST' : 'GET', headers, redirect:'manual'};
   if (submitToRunner) {
     headers['Content-Type'] = 'application/json';
     if (resumeReviews && record.status === 'ready') headers['X-Runner-Expected-State'] = 'ready';
-    options.body = JSON.stringify({id:runnerId, videoId, startSeconds, mode, secondaryBudgetUsd, secondaryReviewMode, ...(reviewEngine && {reviewEngine}), ...(resumeReviews && {resumeReviews:true}), ...(primaryReviewEnabled ? {apiKey:await openKey()} : {primaryReviewEnabled:false})});
+    options.body = JSON.stringify({id:runnerId, videoId, startSeconds, mode, ...(endSeconds !== undefined && {endSeconds}), ...(trimIdle !== undefined && {trimIdle}), secondaryBudgetUsd, secondaryReviewMode, ...(reviewEngine && {reviewEngine}), ...(resumeReviews && {resumeReviews:true}), ...(primaryReviewEnabled ? {apiKey:await openKey()} : {primaryReviewEnabled:false})});
   } else if (route.file && request.headers.has('range')) {
     headers.Range = request.headers.get('range');
   }
@@ -124,7 +127,7 @@ export async function generation(request, {route, get, reserve, openKey, runnerO
   }
   const data = await result.json();
   if (!['queued','processing','ready','failed'].includes(data.status)) return reply({error:'generation_unavailable'}, 503);
-  const summary = {id,videoId,mode,startSeconds,secondaryBudgetUsd,secondaryReviewMode,primaryReviewEnabled,reviewEngine,status:data.status,stage:data.stage,error:data.error,title:data.title,
+  const summary = {id,videoId,mode,startSeconds,...(endSeconds !== undefined && {endSeconds}),...(trimIdle !== undefined && {trimIdle}),secondaryBudgetUsd,secondaryReviewMode,primaryReviewEnabled,reviewEngine,status:data.status,stage:data.stage,error:data.error,title:data.title,
     artist:data.artist,reviewCoverage:data.reviewCoverage,retryable:data.retryable === true};
   const restarted = creating && record.status === 'failed' && record.retryable &&
     ['queued','processing','ready'].includes(summary.status);

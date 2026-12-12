@@ -6,6 +6,7 @@
     "predev": "node scripts/build-nocturne-media.mjs",
     "dev": "node server.js",
     "start": "node server.js",
+    "personal": "./scripts/start-personal",
     "test": "node --test",
     "build": "node scripts/build-nocturne-media.mjs && python3 scripts/build-media-parts.py && python3 scripts/build-review-frames.py",
     "deploy": "wrangler deploy --containers-rollout none",

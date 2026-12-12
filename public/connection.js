@@ -5,6 +5,9 @@ const dollars = new Intl.NumberFormat('en-US', {style:'currency', currency:'USD'
 let connected = false;
 let accountSignedIn = false;
 export function hasLibraryAccount() { return accountSignedIn; }
+let personalMode = false;
+// A local personal server runs free audio-only transcriptions without OpenRouter.
+export function isPersonal() { return personalMode || document.documentElement?.hasAttribute?.('data-personal') === true; }
 let remaining = null;
 let expiryMs = null;
 export function grantExpiry() { return expiryMs; }
@@ -32,6 +35,7 @@ function notice(text) {
 function render(connection) {
   const previousAccount = accountSignedIn;
   accountSignedIn = connection.signedIn === true;
+  personalMode = connection.personal === true;
   const previousExpiry = expiryMs, previousRemaining = remaining;
   expiryMs = connection.expiresAt ? Date.parse(connection.expiresAt) : null;
   remaining = Number.isFinite(connection.remaining) ? connection.remaining : null;
@@ -40,7 +44,7 @@ function render(connection) {
   account.querySelector('summary').textContent = connection.connected ? (remaining === null ? 'OpenRouter connected' : 'OpenRouter · ' + dollars.format(remaining) + ' left') : 'Your account';
   if (!connection.connected) {
     account.open = false;
-    document.getElementById('credit-limit').textContent = connection.signedIn ? 'Signed in to your library' : '';
+    document.getElementById('credit-limit').textContent = connection.personal ? 'Personal mode · free audio-only tabs' : connection.signedIn ? 'Signed in to your library' : '';
     document.getElementById('key-expiry').textContent = '';
     return;
   }
