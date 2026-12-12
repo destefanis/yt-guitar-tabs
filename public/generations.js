@@ -216,6 +216,11 @@ export function mountGenerationForm({signal = new AbortController().signal, navi
     } catch { /* Submission checks that the draft can be saved before proceeding. */ }
   }
   const primary = byId('plan-primary');
+  if (isPersonal()) {
+    byId('transcribe-title').textContent = 'New tab';
+    form.querySelector('.intro').textContent = 'Paste a YouTube video of someone playing guitar. Notes are found on this computer, and the tab is saved to My tabs.';
+    byId('saved-tabs').querySelector('summary').textContent = 'My tabs';
+  }
   const trimStart = byId('trim-start');
   const trimEnd = byId('trim-end');
   const trimIdle = byId('trim-idle');
@@ -232,7 +237,7 @@ export function mountGenerationForm({signal = new AbortController().signal, navi
   legacyButton.hidden = !legacy;
   legacyButton.textContent = legacy?.retry ? 'Resume previous Gemini transcription (uses credits)'
     : 'Open previous Gemini transcription';
-  primary.checked = (draft.reviewSelection || reviewSelection(previous || {})).primary;
+  primary.checked = isPersonal() && !draft.reviewSelection ? false : (draft.reviewSelection || reviewSelection(previous || {})).primary;
   function selection() {
     return {primary:primary.checked};
   }

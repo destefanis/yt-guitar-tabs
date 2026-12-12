@@ -43,6 +43,12 @@ function playerPath(value, origin) {
   }
 }
 
+// Personal mode hides pricing and accounts before any script runs.
+export function personalPage(html) {
+  return html.replace(/<html lang="en">/, '<html lang="en" data-personal>')
+    .replace(/<title>[^<]*<\/title>/, '<title>Guitar Tabs</title>');
+}
+
 function json(res, status, data) {
   res.writeHead(status, {'Content-Type': 'application/json; charset=utf-8'});
   res.end(JSON.stringify(data));
@@ -143,7 +149,8 @@ export function createTabServer({
         readFile(resolve(publicDir, 'data/songs.json'), 'utf8'),
       ]);
       res.writeHead(200, {'Content-Type':'text/html; charset=utf-8','Cache-Control':'private, no-store'});
-      return res.end(req.method === 'HEAD' ? undefined : renderSharePage(html, url, JSON.parse(catalogText)));
+      const page = renderSharePage(html, url, JSON.parse(catalogText));
+      return res.end(req.method === 'HEAD' ? undefined : personal ? personalPage(page) : page);
     }
     if (!/^\/(auth|api)\//.test(pathname)) {
       return files(req, res, error => {

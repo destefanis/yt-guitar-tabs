@@ -7,7 +7,7 @@ let accountSignedIn = false;
 export function hasLibraryAccount() { return accountSignedIn; }
 let personalMode = false;
 // A local personal server runs free audio-only transcriptions without OpenRouter.
-export function isPersonal() { return personalMode; }
+export function isPersonal() { return personalMode || document.documentElement?.hasAttribute?.('data-personal') === true; }
 let remaining = null;
 let expiryMs = null;
 export function grantExpiry() { return expiryMs; }

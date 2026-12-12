@@ -679,7 +679,9 @@ async function mountLibrary() {
   const catalog = await response.json();
   const songs = songList(catalog);
   let request, current;
-  const add = { value: '/?add=1', title: 'Transcribe your own', detail: 'YouTube', divider: true };
+  const add = document.documentElement?.hasAttribute?.('data-personal') === true
+    ? { value: '/?add=1', title: 'New tab', detail: 'From a YouTube video', divider: true }
+    : { value: '/?add=1', title: 'Transcribe your own', detail: 'YouTube', divider: true };
   const performances = songs.map(song => ({
     value: song.id, title: song.title, detail: credit(song), poster: song.poster, glow: resolveGlow(null, song.id),
   }));

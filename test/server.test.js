@@ -372,3 +372,14 @@ test('trim times and idle trimming reach the runner and must stay consistent', a
   assert.equal((await app.request('/api/generations', null, submit({...input, endSeconds:90}))).status, 409);
   assert.equal((await app.request('/api/generations', null, submit({...input, requestId:crypto.randomUUID(), endSeconds:10}))).status, 400);
 });
+
+test('personal pages are marked so prices and accounts stay hidden', async t => {
+  const app = await setup(t, {production:false, personal:true});
+  for (const path of ['/', '/?add=1']) {
+    const html = await (await app.request(path)).text();
+    assert.match(html, /<html lang="en" data-personal>/, path);
+    assert.match(html, /<title>Guitar Tabs<\/title>/, path);
+  }
+  const normal = await setup(t);
+  assert.doesNotMatch(await (await normal.request('/?add=1')).text(), /data-personal/);
+});

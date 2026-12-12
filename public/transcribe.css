@@ -336,3 +336,13 @@
   .player-checkout #plan-primary::before { display:none; }
   .player-checkout .length-options label:has(:checked) { border-color:Highlight; }
 }
+
+/* Personal mode: a local tool with no prices, accounts or paid reviews. */
+[data-personal] {
+  & :is(#connection, #library-signin, #review-summary, #checkout-billing, #remote-limit-note, #legacy-resume,
+        .checkout-study, #local-open, .review-choice:has(#plan-primary), #retry-reviews, #recheck,
+        #generation-cost, #review-model, #request-count) { display:none !important; }
+  & #transcribe-title { font:600 28px/1.15 "Instrument Sans", sans-serif; letter-spacing:-.02em; }
+  & .trim-options .review-choice { margin-top:0; }
+  & .length-options strong { font-weight:500; color:var(--muted); font-size:13px; }
+}

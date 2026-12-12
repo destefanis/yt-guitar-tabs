@@ -113,7 +113,7 @@ export async function libraryEntries() {
   const {scope, jobs} = await response.json();
   const visible = scope === 'signed-out' ? [] : jobs.filter(job => ['queued','processing','ready'].includes(job.status));
   return visible.length ? [
-    {title:scope === 'account' ? 'Your tabs' : 'Saved for this session', divider:true},
+    {title:document.documentElement?.hasAttribute?.('data-personal') === true ? 'My tabs' : scope === 'account' ? 'Your tabs' : 'Saved for this session', divider:true},
     ...visible.map(job => ({value:'/?job=' + encodeURIComponent(job.id), title:job.title || 'Your transcription',
       detail:job.status === 'queued' ? 'Queued' : job.status === 'processing' ? 'Transcribing…'
         : job.mode === 'full' ? 'Full track' : '15-second preview'}))
