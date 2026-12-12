@@ -30,12 +30,22 @@ function rememberJob(job) {
 function timestamp(value) {
   if (!value) return 0;
   if (/^\d+(?:\.\d+)?$/.test(value)) return Math.floor(Number(value));
+  const clock = /^(?:(\d+):)?(\d{1,2}):(\d{2})$/.exec(value);
+  if (clock && Number(clock[3]) < 60) return Number(clock[1] || 0) * 3600 + Number(clock[2]) * 60 + Number(clock[3]);
   const parts = /^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/i.exec(value);
   if (!parts) throw new Error('Use a YouTube timestamp such as 90 or 1m30s.');
   return Number(parts[1] || 0) * 3600 + Number(parts[2] || 0) * 60 + Number(parts[3] || 0);
 }
 
-export function youtubeInput(raw, mode) {
+function trimTime(value, which) {
+  try {
+    const seconds = timestamp(value.trim());
+    if (Number.isSafeInteger(seconds)) return seconds;
+  } catch { /* Reported below. */ }
+  throw new Error('Enter the ' + which + ' time as 1:30 or 90.');
+}
+
+export function youtubeInput(raw, mode, trim = {}) {
   const invalid = 'Enter a YouTube video link.';
   let url;
   const value = raw.trim();
@@ -48,9 +58,17 @@ export function youtubeInput(raw, mode) {
     videoId = url.pathname === '/watch' ? url.searchParams.get('v') : /^\/(?:embed|live|shorts)\/([^/]+)\/?$/.exec(url.pathname)?.[1];
   }
   if (!/^[\w-]{11}$/.test(videoId || '')) throw new Error(invalid);
-  const startSeconds = mode === 'full' ? 0 : timestamp(url.searchParams.get('t') || url.searchParams.get('start') || new URLSearchParams(url.hash.slice(1)).get('t'));
+  const linked = mode === 'full' ? 0 : timestamp(url.searchParams.get('t') || url.searchParams.get('start') || new URLSearchParams(url.hash.slice(1)).get('t'));
+  // Explicit trim times override the link's timestamp.
+  const startSeconds = trim.start?.trim() ? trimTime(trim.start, 'start') : linked;
   if (!Number.isSafeInteger(startSeconds)) throw new Error('Enter a valid YouTube timestamp.');
-  return {videoId, startSeconds, mode};
+  const input = {videoId, startSeconds, mode};
+  if (mode === 'full' && trim.end?.trim()) {
+    input.endSeconds = trimTime(trim.end, 'end');
+    if (input.endSeconds <= startSeconds) throw new Error('Choose an end time after the start time.');
+  }
+  if (trim.idle === false) input.trimIdle = false;
+  return input;
 }
 
 const stage = byId('add-song');
@@ -198,6 +216,12 @@ export function mountGenerationForm({signal = new AbortController().signal, navi
     } catch { /* Submission checks that the draft can be saved before proceeding. */ }
   }
   const primary = byId('plan-primary');
+  const trimStart = byId('trim-start');
+  const trimEnd = byId('trim-end');
+  const trimIdle = byId('trim-idle');
+  trimStart.value = draft.trim?.start ?? '';
+  trimEnd.value = draft.trim?.end ?? '';
+  trimIdle.checked = draft.trim?.idle ?? true;
   let previous;
   try { previous = JSON.parse(draft.signature); } catch { /* A fresh form has no saved request. */ }
   if (previous && reviewSelection(previous).primary && !previous.reviewEngine &&
@@ -213,7 +237,7 @@ export function mountGenerationForm({signal = new AbortController().signal, navi
     return {primary:primary.checked};
   }
   function readInput(kind) {
-    return plannedInput(youtubeInput(url.value, kind), selection());
+    return plannedInput(youtubeInput(url.value, kind, {start:trimStart.value, end:trimEnd.value, idle:trimIdle.checked}), selection());
   }
   const callback = new URL(location.href);
   const fromPlayer = callback.searchParams.get('from') === 'nocturne';
@@ -258,7 +282,7 @@ export function mountGenerationForm({signal = new AbortController().signal, navi
 
   function setBusy(busy) {
     url.disabled = remoteOpen.disabled = preview.disabled = full.disabled = legacyButton.disabled = busy;
-    byId('local-open').disabled = primary.disabled = byId('library-signin').disabled = busy;
+    byId('local-open').disabled = primary.disabled = trimStart.disabled = trimEnd.disabled = trimIdle.disabled = byId('library-signin').disabled = busy;
     form.setAttribute('aria-busy', String(busy));
   }
   function save() {
@@ -266,6 +290,7 @@ export function mountGenerationForm({signal = new AbortController().signal, navi
     draft.url = url.value;
     draft.mode = mode;
     draft.reviewSelection = selection();
+    draft.trim = {start:trimStart.value, end:trimEnd.value, idle:trimIdle.checked};
     sessionStorage.setItem(draftKey, JSON.stringify(draft));
   }
   let connected = false;
@@ -294,8 +319,8 @@ export function mountGenerationForm({signal = new AbortController().signal, navi
     updateActions();
     refreshEstimate();
   }
-  url.addEventListener('input', edited, {signal});
-  for (const control of [primary, preview, full]) control.addEventListener('change', edited, {signal});
+  for (const field of [url, trimStart, trimEnd]) field.addEventListener('input', edited, {signal});
+  for (const control of [primary, preview, full, trimIdle]) control.addEventListener('change', edited, {signal});
   let announced = false;
   observeConnection(value => {
     connected = value;
@@ -697,9 +722,10 @@ export async function waitForJob(id, {signal, navigate = navigatePage, requestDr
       if (canRetryJob(job)) edit.textContent = 'Return to link to resume';
       edit.onclick = () => {
         const url = 'https://youtu.be/' + job.videoId + (job.startSeconds ? '?t=' + job.startSeconds : '');
-        const draft = {url, mode:job.mode, allowance:job.secondaryBudgetUsd ?? '',reviewMode:job.secondaryReviewMode || 'full'};
+        const trim = {start:job.startSeconds ? String(job.startSeconds) : '', end:job.endSeconds ? String(job.endSeconds) : '', idle:job.trimIdle ?? true};
+        const draft = {url, mode:job.mode, trim, allowance:job.secondaryBudgetUsd ?? '',reviewMode:job.secondaryReviewMode || 'full'};
         if (canRetryJob(job)) {
-          const input = youtubeInput(url, job.mode);
+          const input = youtubeInput(url, job.mode, trim);
           if (job.primaryReviewEnabled !== undefined) input.primaryReviewEnabled = job.primaryReviewEnabled;
           if (job.reviewEngine) input.reviewEngine = job.reviewEngine;
           if (job.secondaryBudgetUsd !== undefined && job.secondaryBudgetUsd !== null) {

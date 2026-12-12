@@ -36,7 +36,7 @@ export function previewPastEnd(input, duration = durations.get(input.videoId)) {
 }
 
 export function fullTooLong(input, duration = durations.get(input.videoId)) {
-  return input.mode === 'full' && duration > maxFullSeconds;
+  return input.mode === 'full' && Math.min(duration, input.endSeconds ?? Infinity) - input.startSeconds > maxFullSeconds;
 }
 
 export function generationQuote(input, durationSeconds, catalog = false) {

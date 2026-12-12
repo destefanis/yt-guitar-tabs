@@ -356,3 +356,19 @@ test('personal mode runs free audio-only jobs without a grant and keeps them acr
 test('personal mode refuses production', () => {
   assert.throws(() => createTabServer({production:true, publicOrigin:origin, personal:true}), /local use only/);
 });
+
+test('trim times and idle trimming reach the runner and must stay consistent', async t => {
+  const bodies = [];
+  const app = await setup(t, {production:false, personal:true, runnerOrigin:'https://runner.example', runnerSecret:'runner-fixture',
+    fetchImpl:async (address, options) => {
+      if (new URL(address).pathname === '/jobs') bodies.push(JSON.parse(options.body));
+      return Response.json({status:'queued'});
+    }});
+  const submit = body => ({method:'POST', headers:{origin, 'content-type':'application/json'}, body:JSON.stringify(body)});
+  const input = {requestId:crypto.randomUUID(), videoId:'practice002', mode:'full', startSeconds:12, endSeconds:95, trimIdle:false, primaryReviewEnabled:false, secondaryBudgetUsd:0};
+  assert.equal((await app.request('/api/generations', null, submit(input))).status, 202);
+  assert.equal(bodies[0].endSeconds, 95);
+  assert.equal(bodies[0].trimIdle, false);
+  assert.equal((await app.request('/api/generations', null, submit({...input, endSeconds:90}))).status, 409);
+  assert.equal((await app.request('/api/generations', null, submit({...input, requestId:crypto.randomUUID(), endSeconds:10}))).status, 400);
+});

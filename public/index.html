@@ -65,6 +65,18 @@
       </div>
       <p id="link-help">Add a timestamp to start the preview there.</p>
       <p id="checkout-error" role="alert"></p>
+      <fieldset class="trim-options">
+        <legend class="sr-only">Trim</legend>
+        <label class="review-choice">
+          <span>Skip parts where the hands aren’t moving</span>
+          <input id="trim-idle" type="checkbox" role="switch" checked aria-describedby="trim-help">
+        </label>
+        <div class="trim-times">
+          <label>Start at <input id="trim-start" type="text" inputmode="numeric" placeholder="0:00" autocomplete="off" aria-describedby="trim-help"></label>
+          <label>End at <input id="trim-end" type="text" inputmode="numeric" placeholder="End" autocomplete="off" aria-describedby="trim-help"></label>
+        </div>
+        <p id="trim-help">Start overrides the link’s timestamp. End applies to full tracks.</p>
+      </fieldset>
       <label class="review-choice">
         <span>GPT-6.3 Astra review</span>
         <input id="plan-primary" type="checkbox" role="switch" checked aria-describedby="review-summary">

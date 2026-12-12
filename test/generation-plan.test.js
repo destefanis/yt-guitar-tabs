@@ -31,3 +31,15 @@ test('retries match the review engine without reusing legacy paid IDs for Astra'
     assert.equal(samePlannedRequest('invalid',input),false);
   }
 });
+
+test('trim times and idle trimming are part of the planned request', () => {
+  const trimmed = plannedInput({...source, startSeconds:12, endSeconds:95, trimIdle:false}, {primary:false});
+  assert.equal(trimmed.endSeconds, 95);
+  assert.equal(trimmed.trimIdle, false);
+  const plain = plannedInput(source, {primary:false});
+  assert.ok(!('endSeconds' in plain) && !('trimIdle' in plain));
+  assert.equal(samePlannedRequest(JSON.stringify(trimmed), trimmed), true);
+  assert.equal(samePlannedRequest(JSON.stringify(trimmed), {...trimmed, endSeconds:96}), false);
+  assert.equal(samePlannedRequest(JSON.stringify(trimmed), {...trimmed, trimIdle:true}), false);
+  assert.equal(samePlannedRequest(JSON.stringify(plain), {...plain, trimIdle:true}), true);
+});

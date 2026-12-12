@@ -48,7 +48,7 @@ class Problem(Exception):
 
 
 def submission(data):
-    if not isinstance(data, dict) or set(data) - {"id", "videoId", "startSeconds", "mode", "apiKey", "resumeReviews", "secondaryBudgetUsd", "secondaryReviewMode", "primaryReviewEnabled", "reviewEngine"}:
+    if not isinstance(data, dict) or set(data) - {"id", "videoId", "startSeconds", "mode", "apiKey", "resumeReviews", "secondaryBudgetUsd", "secondaryReviewMode", "primaryReviewEnabled", "reviewEngine", "endSeconds", "trimIdle"}:
         raise Problem(400, "Invalid generation request")
     job_id, video_id, key = data.get("id"), data.get("videoId"), data.get("apiKey")
     primary = data.get("primaryReviewEnabled", True)
@@ -63,6 +63,15 @@ def submission(data):
             or not 0 <= start <= 1_000_000 or not math.isfinite(start)):
         raise Problem(400, "Invalid generation request")
     spec = {"id":job_id, "videoId":video_id, "startSeconds":start, "mode":mode}
+    if "endSeconds" in data:
+        end = data["endSeconds"]
+        if type(end) not in (int, float) or not math.isfinite(end) or not start < end <= 1_000_000:
+            raise Problem(400, "Invalid end time")
+        spec["endSeconds"] = end
+    if "trimIdle" in data:
+        if type(data["trimIdle"]) is not bool:
+            raise Problem(400, "Invalid generation request")
+        spec["trimIdle"] = data["trimIdle"]
     if "reviewEngine" in data:
         if data["reviewEngine"] != "astra" or not primary or data.get("secondaryBudgetUsd", 0) != 0:
             raise Problem(400, "Invalid review engine")

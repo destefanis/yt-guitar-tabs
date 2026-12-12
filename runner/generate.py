@@ -9,6 +9,7 @@ import re
 import os
 from pathlib import Path
 import signal
+import subprocess
 import resource
 import sys
 import tempfile
@@ -25,6 +26,7 @@ from fingerings import map_guitar, limit_sustains
 import review as skill_review
 from review import MODEL, review_events, save_json
 from transcribe import detect, detector_info
+import motion
 import stills
 import second_opinion
 import astra
@@ -60,7 +62,7 @@ def prepare_job(job, request, ledger):
     if not meta_path.exists():
         progress(job, "Preparing the performance video")
         with ledger.stage("mediaPreparation"):
-            source = prepare(assets, request["videoId"], request["startSeconds"], request["mode"])
+            source = prepare(assets, request["videoId"], request["startSeconds"], request["mode"], request.get("endSeconds"))
             save_json(meta_path, source)
     source = json.loads(meta_path.read_text())
     video = assets / "performance.mp4"
@@ -70,6 +72,16 @@ def prepare_job(job, request, ledger):
     tuning, names = guitar(request)
     with ledger.stage("noteDetection"):
         notes = detect(video, tuning, 22, work)
+        idle = None
+        if request.get("trimIdle", True):
+            progress(job, "Finding where the hands are playing", title=source["title"], artist=source["artist"])
+            try:
+                intervals = motion.active_intervals(motion.activity(video))
+            except (subprocess.SubprocessError, OSError, ValueError):
+                intervals = None
+            notes, dropped_idle = motion.keep_playing(notes, intervals)
+            if dropped_idle:
+                idle = {"playing":intervals, "droppedNotes":len(dropped_idle)}
         if request.get("reviewEngine") == "astra":
             save_json(work / "gaps.json", notes)
         events, dropped = map_guitar(notes, tuning, 22)
@@ -84,7 +96,8 @@ def prepare_job(job, request, ledger):
                                                             "from the start of this passage"))
         settings = {"id": request["videoId"], "tuning_low_to_high": names, "capo": 0, "physical_frets": 22}
         save_json(work / "notes.json", {"source":source["source"], "sourceStartSeconds":request["startSeconds"],
-                                        "settings":settings, "detection":detector_info(), "events":events, "omitted_unplayable_detections":dropped})
+                                        "settings":settings, "detection":detector_info(), "events":events, "omitted_unplayable_detections":dropped,
+                                        **({"idleTrim":idle} if idle else {})})
     return source, events
 
 

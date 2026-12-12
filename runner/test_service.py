@@ -41,6 +41,16 @@ class RunnerTests(unittest.TestCase):
                 submission({**free,**overrides})
         self.assertTrue(self.jobs.pending.empty())
 
+    def test_trim_times_and_idle_trimming_are_validated(self):
+        free = {**self.spec, "mode":"full", "primaryReviewEnabled":False, "secondaryBudgetUsd":0}
+        spec, _ = submission({**free, "endSeconds":95, "trimIdle":False})
+        self.assertEqual((spec["endSeconds"], spec["trimIdle"]), (95, False))
+        self.assertNotIn("trimIdle", submission(free)[0])
+        for overrides in ({"endSeconds":5}, {"endSeconds":2}, {"endSeconds":"95"}, {"endSeconds":float("inf")},
+                          {"trimIdle":"no"}, {"trimIdle":0}):
+            with self.subTest(overrides=overrides), self.assertRaises(Problem):
+                submission({**free, **overrides})
+
     def test_astra_requires_a_grant_and_cannot_switch_review_engines(self):
         paid = {**self.spec, "reviewEngine":"astra", "apiKey":"fixture"}
         for overrides in ({"apiKey":None}, {"reviewEngine":"other"}, {"secondaryBudgetUsd":1},

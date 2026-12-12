@@ -28,10 +28,12 @@ def duration(path):
     return float(result.strip())
 
 
-def length_for(total, start, mode):
+def length_for(total, start, mode, end=None):
     if not math.isfinite(total) or total <= start:
         raise JobError("The start time is past the end of the video.")
-    length = total - start
+    if end is not None and end <= start:
+        raise JobError("The end time must be after the start time.")
+    length = (min(total, end) if end is not None else total) - start
     if mode == "preview":
         return min(PREVIEW_SECONDS, length)
     if length > MAX_FULL_SECONDS:
@@ -123,7 +125,7 @@ def youtube_duration(video_id):
     return None
 
 
-def youtube_source(video_id, start, mode, temp):
+def youtube_source(video_id, start, mode, temp, end=None):
     # A fixed watch URL is the only network input. Keep signed media URLs transient.
     url = "https://www.youtube.com/watch?v=" + video_id
     info_path = temp / "info.json"
@@ -134,7 +136,7 @@ def youtube_source(video_id, start, mode, temp):
         info = json.loads(info_path.read_text())
         if info.get("id") != video_id or info.get("is_live") or not info.get("duration"):
             raise JobError("Choose a finished public YouTube video with a known duration.")
-        length = length_for(float(info["duration"]), start, mode)
+        length = length_for(float(info["duration"]), start, mode, end)
         title, artist = info.get("track") or info["title"], info.get("artist") or info.get("uploader") or ""
         # yt-dlp passes range seeks to FFmpeg for separate audio and video streams.
         # Accurate cuts need re-encoding at the first frame, including non-keyframe starts.
@@ -151,18 +153,18 @@ def youtube_source(video_id, start, mode, temp):
         raise SourceUnavailable() from exc
 
 
-def prepare(folder, video_id, start, mode):
+def prepare(folder, video_id, start, mode, end=None):
     folder.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=folder) as tmp:
         temp = Path(tmp)
         library = library_source(video_id)
         if library:
             source, title, artist = library
-            offset, length = start, length_for(duration(source), start, mode)
+            offset, length = start, length_for(duration(source), start, mode, end)
         else:
-            source, offset, length, title, artist = youtube_source(video_id, start, mode, temp)
+            source, offset, length, title, artist = youtube_source(video_id, start, mode, temp, end)
         video, poster = temp / "performance.mp4", temp / "poster.jpg"
-        if library and mode == "full" and start == 0:
+        if library and mode == "full" and start == 0 and end is None:
             shutil.copyfile(source, video)
         else:
             subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-y", "-ss", str(offset),

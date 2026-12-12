@@ -30,7 +30,7 @@ Install uv, FFmpeg, ffprobe and Deno, then run:
 npm run personal
 ```
 
-This starts the player and the transcription runner together in personal mode. Open [localhost:4188/?add=1](http://localhost:4188/?add=1), paste a YouTube link and choose **Start preview** or **Start full track**. Audio-only transcriptions need no OpenRouter account and make no paid calls. Your saved tabs are listed under **Your account** and kept in `private/personal-library.json`. Press Ctrl-C to stop both processes.
+This starts the player and the transcription runner together in personal mode. Open [localhost:4188/?add=1](http://localhost:4188/?add=1), paste a YouTube link and choose **Start preview** or **Start full track**. Audio-only transcriptions need no OpenRouter account and make no paid calls. By default the runner also watches the video and drops notes from stretches where the hands aren’t moving, such as a sound-clip intro. Turn off **Skip parts where the hands aren’t moving** if it trims real playing, or set **Start at** and **End at** yourself. Your saved tabs are listed under **Your account** and kept in `private/personal-library.json`. Press Ctrl-C to stop both processes.
 
 ## How a transcription works
 
