@@ -1,6 +1,6 @@
 import { canRetryJob, generationRequestSignal, reviewProgress, stepStates } from './generation-steps.js';
 import { plannedInput, reviewSelection, samePlannedRequest } from './generation-plan.js';
-import { hasLibraryAccount, observeConnection, refreshConnection, remainingCredit } from './connection.js';
+import { hasLibraryAccount, isPersonal, observeConnection, refreshConnection, remainingCredit } from './connection.js';
 import { libraryEntries } from './song-picker.js';
 import { checkoutPath } from './nocturne/checkout.js';
 import { chooseGrant, fullTooLong, mountEstimate, previewPastEnd, signInForLibrary } from './generation-consent.js';
@@ -299,6 +299,11 @@ export function mountGenerationForm({signal = new AbortController().signal, navi
   let announced = false;
   observeConnection(value => {
     connected = value;
+    // Personal mode starts with the free audio-only path unless this draft chose a review.
+    if (isPersonal() && !value && !draft.reviewSelection && primary.checked) {
+      primary.checked = false;
+      refreshEstimate();
+    }
     updateActions();
     if (!returning || announced || (!value && !hasLibraryAccount())) return;
     announced = true;

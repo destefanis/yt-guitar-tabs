@@ -22,6 +22,16 @@ This repository contains the player, checkout, API and transcription runner used
 
 Keep hosting configuration in a local `wrangler.jsonc` copied from [the template](wrangler.example.jsonc). Use the ignored `private/` directory for local source material. Git still tracks the bundled exercise, so keep personal recordings and account data separate from those sample files.
 
+## Transcribe locally for free
+
+Install uv, FFmpeg, ffprobe and Deno, then run:
+
+```sh
+npm run personal
+```
+
+This starts the player and the transcription runner together in personal mode. Open [localhost:4188/?add=1](http://localhost:4188/?add=1), paste a YouTube link and choose **Start preview** or **Start full track**. Audio-only transcriptions need no OpenRouter account and make no paid calls. Your saved tabs are listed under **Your account** and kept in `private/personal-library.json`. Press Ctrl-C to stop both processes.
+
 ## How a transcription works
 
 1. **Transcribe your own** opens the [checkout](public/generations.js). Paste a YouTube link, then choose a 15-second preview or a full performance. A link timestamp sets the preview start.

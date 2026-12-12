@@ -1,0 +1,15 @@
+#!/bin/sh
+# Run the player and the local transcription runner together for one person.
+# Free audio-only transcriptions need no OpenRouter account. Press Ctrl-C to stop.
+set -eu
+here=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+cd "$here"
+[ -d node_modules ] || npm ci
+[ -f public/nocturne/dynamics.json ] || npm run build
+RUNNER_SECRET=$(node -e "process.stdout.write(require('crypto').randomBytes(32).toString('base64url'))")
+export RUNNER_SECRET PERSONAL_MODE=1
+./runner/start &
+runner_pid=$!
+trap 'kill "$runner_pid" 2>/dev/null || true' EXIT INT TERM
+echo "Open http://localhost:${PORT:-4188}/?add=1 and paste a YouTube link."
+node server.js
